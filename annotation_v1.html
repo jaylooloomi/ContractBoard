@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>智能審約結果檢視器</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'Segoe UI', 'Microsoft JhengHei', sans-serif;
+    font-size: 14px;
+    background: #f5f6fa;
+    color: #333;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ── 頂部工具列 ── */
+  #topbar {
+    background: #fff;
+    border-bottom: 1px solid #dde1e7;
+    padding: 10px 16px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-shrink: 0;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.06);
+  }
+  #topbar label {
+    font-weight: 600;
+    color: #555;
+    white-space: nowrap;
+  }
+  #fileInput {
+    flex: 1;
+    max-width: 400px;
+    border: 1px dashed #aaa;
+    border-radius: 6px;
+    padding: 5px 10px;
+    cursor: pointer;
+    background: #fafafa;
+  }
+  #fileInput:hover { border-color: #4a90e2; background: #f0f6ff; }
+
+  #statusMsg {
+    font-size: 13px;
+    color: #888;
+  }
+
+  /* ── 主體雙欄 ── */
+  #main {
+    display: flex;
+    flex: 1;
+    overflow: hidden;
+  }
+
+  /* ── 左側：合約條文 ── */
+  #contractPanel {
+    width: 65%;
+    display: flex;
+    flex-direction: column;
+    border-right: 1px solid #dde1e7;
+    background: #fff;
+    overflow: hidden;
+  }
+
+  /* 固定標頭（標題 + banner，不隨條文捲動） */
+  #contractPanelHeader {
+    flex-shrink: 0;
+    padding: 20px 24px 0;
+  }
+
+  #contractPanelHeader h2 {
+    font-size: 15px;
+    font-weight: 700;
+    color: #444;
+    margin-bottom: 12px;
+    padding-bottom: 8px;
+    border-bottom: 2px solid #4a90e2;
+  }
+
+  /* 缺漏提示橫幅：固定在標頭，永遠可見 */
+  #missingBanner {
+    display: none;
+    background: #fde8e8;
+    border: 2px solid #e53e3e;
+    border-left: 6px solid #e53e3e;
+    border-radius: 8px;
+    padding: 16px 18px;
+    margin-bottom: 12px;
+    color: #c0392b;
+    animation: bannerPop 0.3s ease;
+  }
+  #missingBanner .banner-icon {
+    font-size: 28px;
+    line-height: 1;
+    margin-bottom: 6px;
+  }
+  #missingBanner .banner-title {
+    font-size: 16px;
+    font-weight: 800;
+    margin-bottom: 4px;
+  }
+  #missingBanner .banner-sub {
+    font-size: 13px;
+    font-weight: 400;
+    color: #a93226;
+  }
+  @keyframes bannerPop {
+    0%   { transform: scale(0.97); opacity: 0; }
+    100% { transform: scale(1);    opacity: 1; }
+  }
+
+  /* 條文內容：獨立捲動 */
+  #contractBody {
+    flex: 1;
+    overflow-y: auto;
+    padding: 12px 24px 20px;
+  }
+
+  .chunk-block {
+    margin-bottom: 20px;
+    border: 1px solid #e8eaf0;
+    border-radius: 8px;
+    overflow: hidden;
+    transition: box-shadow 0.2s;
+  }
+  .chunk-block:hover { box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
+
+  .chunk-header {
+    background: #f0f4ff;
+    padding: 8px 14px;
+    font-weight: 700;
+    font-size: 13px;
+    color: #3a5ca8;
+    border-bottom: 1px solid #dce3f5;
+  }
+
+  .chunk-content {
+    padding: 12px 14px;
+    white-space: pre-wrap;
+    line-height: 1.75;
+    font-size: 13.5px;
+    color: #333;
+    background: #fff;
+  }
+
+  /* 高亮：持續顯示，點擊別的卡才清除 */
+  /* 不符合 → 紅色 */
+  .chunk-block.highlight-fail {
+    border-color: #e53e3e;
+    box-shadow: 0 0 0 3px rgba(229,62,62,0.35);
+  }
+  .chunk-block.highlight-fail .chunk-content {
+    background-color: #fde8e8;
+  }
+  /* 符合 → 原本黃色 */
+  .chunk-block.highlight-pass {
+    border-color: #ffc107;
+    box-shadow: 0 0 0 3px #ffc107;
+  }
+  .chunk-block.highlight-pass .chunk-content {
+    background-color: #fff9c4;
+  }
+
+  /* ── 右側：審核卡片 ── */
+  #reviewPanel {
+    width: 35%;
+    overflow-y: auto;
+    padding: 20px 16px;
+    background: #f9fafc;
+  }
+
+  #reviewPanel h2 {
+    font-size: 15px;
+    font-weight: 700;
+    color: #444;
+    margin-bottom: 16px;
+    padding-bottom: 8px;
+    border-bottom: 2px solid #4a90e2;
+  }
+
+  .section-title {
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: #888;
+    margin: 18px 0 8px;
+    padding: 0 2px;
+  }
+  .section-title:first-of-type { margin-top: 0; }
+
+  /* 審核卡片 */
+  .review-card {
+    background: #fff;
+    border: 1px solid #e0e4ed;
+    border-radius: 8px;
+    margin-bottom: 8px;
+    cursor: pointer;
+    transition: box-shadow 0.15s, border-color 0.15s;
+    overflow: hidden;
+  }
+  .review-card:hover {
+    box-shadow: 0 3px 10px rgba(0,0,0,0.1);
+    border-color: #4a90e2;
+  }
+  .review-card.card-selected {
+    border-color: #4a90e2;
+    box-shadow: 0 0 0 2px #c5d9f8;
+  }
+
+  .card-header {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 10px 12px;
+  }
+
+  .card-badge {
+    flex-shrink: 0;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 4px;
+    margin-top: 1px;
+    white-space: nowrap;
+  }
+  .badge-fail  { background: #fde8e8; color: #c0392b; }
+  .badge-pass  { background: #e8f8e8; color: #27ae60; }
+
+  .card-name {
+    font-size: 13px;
+    line-height: 1.5;
+    flex: 1;
+  }
+  .card-name.fail { font-weight: 700; color: #c0392b; }
+  .card-name.pass { color: #333; }
+
+  /* 展開詳情 */
+  .card-detail {
+    display: none;
+    padding: 0 12px 12px;
+    border-top: 1px solid #f0f0f0;
+  }
+  .card-detail.open { display: block; }
+
+  .detail-label {
+    font-size: 11px;
+    font-weight: 700;
+    color: #888;
+    margin: 10px 0 4px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .detail-text {
+    font-size: 12.5px;
+    color: #555;
+    white-space: pre-wrap;
+    line-height: 1.65;
+    background: #f9fafc;
+    border-radius: 4px;
+    padding: 8px 10px;
+    border: 1px solid #eee;
+  }
+
+  .block-ids-hint {
+    font-size: 11px;
+    color: #aaa;
+    margin-top: 6px;
+    padding: 0 12px 8px;
+  }
+
+  /* 空狀態 */
+  #emptyState {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    color: #bbb;
+    gap: 10px;
+  }
+  #emptyState svg { opacity: 0.4; }
+  #emptyState p { font-size: 15px; }
+
+  /* 捲軸樣式 */
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: #ccc; border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: #aaa; }
+</style>
+</head>
+<body>
+
+<!-- 頂部工具列 -->
+<div id="topbar">
+  <label for="fileInput">上傳 API 結果檔 (TXT/JSON)：</label>
+  <input type="file" id="fileInput" accept=".txt,.json">
+  <span id="statusMsg">尚未上傳檔案</span>
+</div>
+
+<!-- 主體雙欄 -->
+<div id="main">
+
+  <!-- 左側：合約條文 -->
+  <div id="contractPanel">
+    <!-- 固定標頭：標題 + 缺漏 banner -->
+    <div id="contractPanelHeader">
+      <h2 id="contractTitleText" style="display:none;">合約條文</h2>
+      <div id="missingBanner">
+        <div class="banner-icon">⚠️</div>
+        <div class="banner-title">合約缺漏此條文</div>
+        <div class="banner-sub">本合約中未包含此審查項目所要求的相關條款，建議補充。</div>
+      </div>
+    </div>
+    <!-- 可捲動條文內容 -->
+    <div id="contractBody">
+      <div id="emptyContractState" style="color:#bbb; margin-top: 60px; text-align:center;">
+        <p>請上傳 API 結果檔以顯示合約條文</p>
+      </div>
+      <div id="contractContent"></div>
+    </div>
+  </div>
+
+  <!-- 右側：審核卡片 -->
+  <div id="reviewPanel">
+    <div id="emptyReviewState" style="color:#bbb; margin-top: 60px; text-align:center;">
+      <p>審核結果將顯示於此</p>
+    </div>
+    <div id="reviewContent" style="display:none;">
+      <h2>違規條款分析</h2>
+      <div id="reviewCards"></div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+  const fileInput         = document.getElementById('fileInput');
+  const statusMsg         = document.getElementById('statusMsg');
+  const contractContent   = document.getElementById('contractContent');
+  const contractBody      = document.getElementById('contractBody');
+  const reviewCards       = document.getElementById('reviewCards');
+  const missingBanner     = document.getElementById('missingBanner');
+  const contractTitleText = document.getElementById('contractTitleText');
+
+  let currentSelected = null; // 當前選中的卡片元素
+
+  fileInput.addEventListener('change', (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    statusMsg.textContent = '讀取中...';
+
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      try {
+        const data = JSON.parse(ev.target.result);
+        render(data);
+        statusMsg.textContent = `✓ 已載入：${file.name}`;
+      } catch (err) {
+        statusMsg.textContent = `❌ 解析失敗：${err.message}`;
+      }
+    };
+    reader.readAsText(file, 'UTF-8');
+  });
+
+  function render(data) {
+    const rc = data.return_content;
+    const chunks = rc.contract_chunks;
+    const reviewResults = rc.review_results || {};
+
+    // ── 顯示合約標題 ──
+    document.getElementById('emptyContractState').style.display = 'none';
+    contractTitleText.style.display = 'block';
+    contractTitleText.textContent = `合約條文（${rc.contract_id || ''}）`;
+
+    // ── 渲染左側條文 ──
+    contractContent.innerHTML = '';
+    // 按 key 數字排序
+    const sortedKeys = Object.keys(chunks).sort((a, b) => Number(a) - Number(b));
+    sortedKeys.forEach(key => {
+      const chunk = chunks[key];
+      const block = document.createElement('div');
+      block.className = 'chunk-block';
+      block.id = `block-${key}`;
+
+      const header = document.createElement('div');
+      header.className = 'chunk-header';
+      header.textContent = chunk.article_no
+        ? `${chunk.article_no}　${chunk.title}`
+        : chunk.title;
+
+      const content = document.createElement('div');
+      content.className = 'chunk-content';
+      content.textContent = chunk.content;
+
+      block.appendChild(header);
+      block.appendChild(content);
+      contractContent.appendChild(block);
+    });
+
+    // ── 渲染右側卡片 ──
+    document.getElementById('emptyReviewState').style.display = 'none';
+    document.getElementById('reviewContent').style.display = 'block';
+    reviewCards.innerHTML = '';
+
+    const categoryOrder = ['合規性', '合理性', '完整性'];
+    categoryOrder.forEach(cat => {
+      if (!reviewResults[cat] || reviewResults[cat].length === 0) return;
+
+      const sectionEl = document.createElement('div');
+      sectionEl.className = 'section-title';
+      sectionEl.textContent = cat;
+      reviewCards.appendChild(sectionEl);
+
+      reviewResults[cat].forEach(item => {
+        const card = buildCard(item);
+        reviewCards.appendChild(card);
+      });
+    });
+
+    // 處理其他未預期的類別
+    Object.keys(reviewResults).forEach(cat => {
+      if (categoryOrder.includes(cat)) return;
+      if (!reviewResults[cat] || reviewResults[cat].length === 0) return;
+
+      const sectionEl = document.createElement('div');
+      sectionEl.className = 'section-title';
+      sectionEl.textContent = cat;
+      reviewCards.appendChild(sectionEl);
+
+      reviewResults[cat].forEach(item => {
+        const card = buildCard(item);
+        reviewCards.appendChild(card);
+      });
+    });
+  }
+
+  function buildCard(item) {
+    const detail = item.detail || {};
+    const result = detail['審查結果'] || '';
+    const isFail = result === '不符合';
+
+    const card = document.createElement('div');
+    card.className = 'review-card';
+
+    // ── 卡片標頭 ──
+    const header = document.createElement('div');
+    header.className = 'card-header';
+
+    const badge = document.createElement('span');
+    badge.className = `card-badge ${isFail ? 'badge-fail' : 'badge-pass'}`;
+    badge.textContent = result || '—';
+
+    const name = document.createElement('span');
+    name.className = `card-name ${isFail ? 'fail' : 'pass'}`;
+    name.textContent = item.name;
+
+    header.appendChild(badge);
+    header.appendChild(name);
+    card.appendChild(header);
+
+    // ── block_ids 提示 ──
+    const hint = document.createElement('div');
+    hint.className = 'block-ids-hint';
+    hint.textContent = item.block_ids === '無'
+      ? '📄 條文對應：合約缺漏'
+      : `📄 條文對應：第 ${item.block_ids} 區塊`;
+    card.appendChild(hint);
+
+    // ── 展開詳情區 ──
+    const detailEl = document.createElement('div');
+    detailEl.className = 'card-detail';
+
+    const detailFields = ['審查說明', '應當遵循的標準', '條文範例'];
+    detailFields.forEach(field => {
+      if (!detail[field]) return;
+      const lbl = document.createElement('div');
+      lbl.className = 'detail-label';
+      lbl.textContent = field;
+
+      const txt = document.createElement('div');
+      txt.className = 'detail-text';
+      txt.textContent = detail[field];
+
+      detailEl.appendChild(lbl);
+      detailEl.appendChild(txt);
+    });
+
+    card.appendChild(detailEl);
+
+    // ── 點擊事件 ──
+    card.addEventListener('click', () => {
+      // 收合其他已展開的卡片
+      if (currentSelected && currentSelected !== card) {
+        currentSelected.classList.remove('card-selected');
+        currentSelected.querySelector('.card-detail').classList.remove('open');
+      }
+      // 本卡片永遠展開（不因再次點擊而縮回）
+      detailEl.classList.add('open');
+      card.classList.add('card-selected');
+      currentSelected = card;
+
+      // 高亮並捲動
+      highlightBlocks(item.block_ids, result);
+    });
+
+    return card;
+  }
+
+  let missingBannerTimer = null;
+
+  function highlightBlocks(blockIds, result) {
+    const hlClass = result === '不符合' ? 'highlight-fail' : 'highlight-pass';
+
+    // 清除舊高亮
+    document.querySelectorAll('.chunk-block.highlight-fail, .chunk-block.highlight-pass').forEach(el => {
+      el.classList.remove('highlight-fail', 'highlight-pass');
+    });
+
+    // 隱藏 banner（先停舊 timer）
+    if (missingBannerTimer) { clearTimeout(missingBannerTimer); missingBannerTimer = null; }
+    missingBanner.style.display = 'none';
+
+    if (!blockIds || blockIds === '無') {
+      // 重新觸發動畫：先移除再加回
+      missingBanner.style.animation = 'none';
+      missingBanner.offsetHeight;               // reflow
+      missingBanner.style.animation = '';
+      missingBanner.style.display = 'block';
+      // 不自動消失，點擊別的卡片時才隱藏
+      return;
+    }
+
+    const ids = blockIds.split(',').map(s => s.trim()).filter(Boolean);
+    let firstEl = null;
+
+    ids.forEach(id => {
+      const el = document.getElementById(`block-${id}`);
+      if (!el) return;
+      if (!firstEl) firstEl = el;
+
+      el.classList.add(hlClass);
+    });
+
+    if (firstEl) {
+      firstEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }
+</script>
+</body>
+</html>

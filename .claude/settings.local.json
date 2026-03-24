@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(head -c 5000 \"D:\\\\git\\\\ContractBoard\\\\test\\\\\\(佛光\\)合約管理系統維護合約書_V1.0_20260309.html\")"
+    ]
+  }
+}
